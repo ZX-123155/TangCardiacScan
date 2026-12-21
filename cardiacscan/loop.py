@@ -32,6 +32,10 @@ class Imaging:
         self.enabled = args.isc
         self.echo = Kidney(cfg,body,args.kidney)
         self.fields = 'direct_fraction min_sector_coverage gray_padded'
+        self.capture = None
+        if args.capture:
+            from .capture import Capture
+            self.capture = Capture(args.out,args.chunk)
         self.last_frame = self.last_update = 0
         self.reading = None
         self.rows = []
@@ -95,11 +99,15 @@ def drive(cfg,args,session,arm,src,images,clock,writer,report):
         src.sample_until_now(arm.tcp)
         images.sense(clock,session,arm)
         measured_probe = arm.tcp @ session.mount
+        if images.capture:
+            sample = images.capture.before(arm,images,session,clock,measured_probe)
         # 冻结对照仍采集深度流，控制器可继续使用已锁住的参考。
         session.watch.follow_preview_snapshot()
         r = session.step(arm,arm,stop)
         row = record(clock,session,r,body,measured_probe,src)
         writer.writerow(row)
+        if images.capture:
+            images.capture.after(sample,row)
         report.update(steps=i,arc_mm=row[2],last_gap_mm=row[5],stage=row[1],force_samples=src.index)
         if i%ctrl['log_every']==0:
             logger.info('{} 拍 {} 进给 {:.2f} mm，力 {:.2f} N，耗时 {:.1f}s',i,row[1],row[2],row[3],
@@ -151,6 +159,9 @@ def run(cfg,args):
         if body.tracker:
             with (out/'icp.csv').open('w',encoding='utf8',newline='') as f:
                 csv.writer(f).writerows(body.tracker.errors)
+        if images.capture:
+            images.capture.flush()
+            report['capture_frames'] = images.capture.total
         images.export(out/'images.csv')
         save(out/'summary.json',report)
     logger.info('终点 {}，卸载 {}',report['reached'],report['released'])
@@ -161,6 +172,8 @@ def run(cfg,args):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument('--route',type=Path)
+    cli.add_argument('--capture',action='store_true',help='同步保存 50 Hz 超声与场景快照')
+    cli.add_argument('--chunk',type=int,default=500)
     cli.add_argument('--kidney',choices=['long','transverse'],default='long')
     cli.add_argument('--out',type=Path,required=True)
     cli.add_argument('--config',type=Path,default=ROOT/'config.yaml')
@@ -172,17 +185,22 @@ def main():
     pose.add_argument('--icp',action='store_true',default=True,help='默认使用真机 ICP 估计仿真点云')
     pose.add_argument('--ideal-pose',action='store_false',dest='icp',help='诊断用带延迟的真值参考')
     cli.add_argument('--motion-case',help='config.yaml 中指定的额外运动工况，自动启用运动')
+    cli.add_argument('--rule',choices=('edge','central','halves'),help='图像无效区计数方法')
     for opt in ('raw','motion','frozen','isc'):
         cli.add_argument('--'+opt,action='store_true')
     args = cli.parse_args()
     cfg = setup(args.config)
     if args.route is None:
         args.route = ROOT/'results/renal'/(args.kidney+'.npz')
+    if args.rule:
+        cfg['isc']['rule'] = args.rule
     if args.motion_case:
         if args.motion_case not in cfg['motion_cases']:
             cli.error('未知运动工况')
         args.motion = True
         cfg['control'].update(cfg['motion_cases'][args.motion_case])
+    if args.chunk<1:
+        cli.error('采集块长度必须为正')
     if not 0.05<=cfg['control']['speed_mm_s']<=.5:
         cli.error('扫查速度不在真机参数范围')
     if not 1<=args.lanes[0]<=args.lanes[1]<=cfg['path']['lanes']:

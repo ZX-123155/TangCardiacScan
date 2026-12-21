@@ -23,16 +23,21 @@ def lift(uv,matrix):
     return np.c_[xy[:,:2]/xy[:,2:],np.zeros(len(xy))]
 
 
-def trial(rgb,net,intrinsic,source,initial,truth,params,size):
+def trial(rgb,net,intrinsic,source,initial,truth,params,size,mask):
     pose = initial.copy()
     trajectory = []
     for _ in range(params['iterations']):
         m = projection(pose,intrinsic)
         pixels = cv2.warpPerspective(rgb,m @ np.linalg.inv(source),size)
-        detected,peaks = infer(net,pixels)
+        visible = cv2.warpPerspective(np.ones(rgb.shape[:2],'uint8'),m @ np.linalg.inv(source),
+                                      size,flags=cv2.INTER_NEAREST)
+        if not visible.any():
+            return dict(converged=False,reason='empty',steps=trajectory)
+        detected,peaks = infer(net,pixels,support=visible if mask else None)
         xyz = lift(detected,m)
         error = np.linalg.norm(xyz-truth,axis=1)
-        step = dict(peak=peaks,xyz=xyz,err_mm=error)
+        validity = cv2.remap(visible,detected.astype('float32')[:,None,:],None,cv2.INTER_NEAREST)
+        step = dict(peak=peaks,xyz=xyz,err_mm=error,inside=bool(validity.all()))
         trajectory.append(step)
         try:
             target = fit_camera(xyz,params['height'])
@@ -51,6 +56,7 @@ def main():
     cli.add_argument('--model',type=Path,default=ROOT/'local/higher.pth')
     cli.add_argument('--out',type=Path,default=ROOT/'results/perspective.json')
     cli.add_argument('--threads',type=int,default=3)
+    cli.add_argument('--mask-support',action='store_true')
     cli.add_argument('--mm-per-pixel',type=float,default=.9)
     args = cli.parse_args()
     if digest(args.fig5)!='444da1f3d30099aae9b375993f18d1831305ca10cce5f94c7db85ec2447bfd2d':
@@ -73,10 +79,10 @@ def main():
         pose[:3,3] = rng.uniform(-1,1,3)*params['initial_shift']+[0.,0.,params['height']]
         rot = Rotation.from_euler('xyz',rng.uniform(-1,1,3)*params['initial_angle_deg'],degrees=True)
         pose[:3,:3] = np.diag([1.,-1.,-1.]) @ rot.as_matrix()
-        rows.append(trial(img,net,k,source,pose,truth,params,(w,h)))
+        rows.append(trial(img,net,k,source,pose,truth,params,(w,h),args.mask_support))
         logger.info('单图重投影 {} / {}，收敛 {}',i+1,params['trials'],rows[-1]['converged'])
     args.out.parent.mkdir(exist_ok=True,parents=True)
-    save(args.out,dict(rows=rows,scale=args.mm_per_pixel,truth=truth))
+    save(args.out,dict(rows=rows,scale=args.mm_per_pixel,truth=truth,mask_support=args.mask_support))
 
 
 if __name__=='__main__':

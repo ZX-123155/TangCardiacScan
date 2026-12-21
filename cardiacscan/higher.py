@@ -99,7 +99,18 @@ class Higher:
         return (h[0,[6,5,12,11]]+h[1,[5,6,11,12]].flip(-1))/2
 
 
-def infer(net,rgb,short=512):
+def mask_heatmaps(heat, support, scale, offset):
+    # 半分辨率热图的坐标回投到 RGB 图像。只接受有深度支持的像素。
+    yy,xx = np.indices(heat.shape[1:])
+    xy = np.stack([xx,yy],axis=-1)
+    uv = ((xy+.5)*2-offset)/scale
+    visible = cv2.remap(support.astype('uint8'),uv.astype('float32'),None,cv2.INTER_NEAREST)
+    if not visible.any():
+        raise ValueError('重投影画面没有可见区域')
+    return np.where(visible[None,:,:]>0,heat,-np.inf)
+
+
+def infer(net,rgb,short=512,support=None):
     h,w = rgb.shape[:2]
     scale = short/min(h,w)
     size = np.ceil(np.array([w,h])*scale/64).astype(int)*64
@@ -109,11 +120,13 @@ def infer(net,rgb,short=512):
     x = (x-torch.tensor([.485,.456,.406]))/torch.tensor([.229,.224,.225])
     x = x.permute(2,0,1)
     heat = net.heatmaps(torch.stack([x,x.flip(-1)])).numpy()
+    if support is not None:
+        heat = mask_heatmaps(heat,support,scale,offset)
     pts,scores = [],[]
     for channel in heat:
         j,i = np.unravel_index(channel.argmax(),channel.shape)
         pos = np.array([i,j],float)
-        if 0<i<channel.shape[1]-1 and 0<j<channel.shape[0]-1:
+        if 0<i<channel.shape[1]-1 and 0<j<channel.shape[0]-1 and np.isfinite(channel[j-1:j+2,i-1:i+2]).all():
             pos += .25*np.sign([channel[j,i+1]-channel[j,i-1],channel[j+1,i]-channel[j-1,i]])
         pts.append(((pos+.5)*2-offset)/scale)
         scores.append(channel[j,i])

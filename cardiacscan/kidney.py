@@ -44,10 +44,12 @@ class Kidney:
             raise ValueError('环带超出仿真成像扇区')
         self.min_sector = cfg['kidney']['sector_coverage']
         self.metrics = None
+        self.frame = None
 
     def scan(self, tip_mm, r, coupled):
         self.tissue.observe(tip_mm*.001-self.shift,r,coupled)
         im,valid,_,_ = self.volume.sample(self.tissue)
+        self.frame = im,valid
         w = self.window
         codes = valid[w.mask]
         observed = codes>0

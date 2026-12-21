@@ -72,7 +72,7 @@ class Window:
         if np.ptp(mu)<1e-8:
             return Reading(gray,None,0,0,coverage)
         a,b = invalid_sides(mu>gray*255,self.cfg['rule'])
-        # +rx 使 +Z 向 -Y（画面左）转动，因此 a=右侧无效，b=左侧无效。
+        # +rx 使 +Z 向 -Y（画面左）转动，从图像左到右分箱，a=左侧无效，b=右侧无效。
         return Reading(gray,self.cfg['gain']*(b-a)*self.alpha/2,a,b,coverage)
 
 

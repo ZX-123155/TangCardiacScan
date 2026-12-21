@@ -27,6 +27,8 @@ def cases(group,plans):
                 full += ['--motion']
             yield f'{group}_{task}_base',full
             yield f'{group}_{task}_isc',full+['--isc']
+        elif group in ('central','halves'):
+            yield group+'_'+task,full+['--motion','--isc','--rule',group]
         elif group=='stress':
             route = plans/(task+'_stress.npz')
             yield 'stress_'+task,dynamic+['--isc','--route',str(route)]
@@ -57,6 +59,8 @@ def check_run(folder,name,args):
     start = args.index('--lanes')
     expected['lanes'] = [int(n) for n in args[start+1:start+3]]
     expected['length'] = 24. if '--length' in args else None
+    if '--rule' in args:
+        expected['rule'] = args[args.index('--rule')+1]
     if '--motion-case' in args:
         expected['motion_case'] = args[args.index('--motion-case')+1]
     if any(options.get(k)!=v for k,v in expected.items()):
@@ -78,7 +82,7 @@ def check_run(folder,name,args):
 
 def main():
     cli = argparse.ArgumentParser()
-    cli.add_argument('group',choices=['movement','full','moving','stress','bounds'])
+    cli.add_argument('group',choices=['movement','full','moving','stress','bounds','halves','central'])
     cli.add_argument('--folder',type=Path,required=True)
     cli.add_argument('--config',type=Path,default=ROOT/'config.yaml')
     cli.add_argument('--plans',type=Path,default=ROOT/'results/renal')
