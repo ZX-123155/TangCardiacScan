@@ -12,7 +12,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from .common import ROOT,save,setup
-from .evaluate import table
+from .evaluate import HZ,table
 from .visual.recording import Recording
 
 
@@ -32,10 +32,20 @@ def verify_fk(rig,block):
     return diff
 
 
+def check_control_frame(block,servo,hz):
+    """采集必须使用该编号首次可用的伺服拍，并保留当拍的目标力与运动补偿状态。"""
+    expected = (block['index']*HZ+hz-1)//hz
+    np.testing.assert_array_equal(block['tick'],expected)
+    j = expected-1
+    np.testing.assert_array_equal(block['stage']=='follow',servo['stage'][j])
+    np.testing.assert_array_equal(block['tracking'],servo['compensating'][j])
+    np.testing.assert_allclose(block['target_n'],servo['target_n'][j],rtol=0,atol=1e-10)
+
+
 def check_block(b,rec,s,im,offset):
     idx = b['index']
     np.testing.assert_array_equal(idx,np.arange(offset+1,offset+1+len(idx)))
-    np.testing.assert_array_equal(b['tick']*rec.hz//125,idx)
+    check_control_frame(b,s,rec.hz)
     j = b['tick']-1
     for k,col in [('arc_mm','arc_mm'),('force_n','force_n'),('angle','steer_deg'),('rtde','rtde_s'),
                   ('reference','reference_s'),('rgbd','rgbd_s'),('sample','force_source_s')]:
@@ -100,7 +110,7 @@ def check_recording(rec,cfg):
     result = dict(frames=frames,ultrasound_in_contact=matched,max_fk_element_error=diff,
                   missing=0,reached=rec.info['reached'],released=rec.info['released'])
     if rec.native:
-        result.update(max_acoustic_error=error,wrench_matched=wrench is not None)
+        result.update(max_acoustic_error=error,wrench_matched=wrench is not None,control_matched=True)
     return result
 
 

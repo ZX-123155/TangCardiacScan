@@ -14,16 +14,25 @@ def scenarios(cfg,group,axes,cases):
     options = cfg['trusted']
     default = options['case']
     last = str(options['short_lane'])
-    for case in cases if group=='cases' else [default]:
+    for case in cases if group in ('cases','cases_base') else [default]:
         for axis in axes:
             common = ['--case',case,'--kidney',axis,'--motion','--force-trace','--chunk','250']
             line = ['--lanes',last,last]
-            if group=='cases':
-                yield f'{case}_{axis}',common+line+['--isc']
-            elif group=='full':
+            if group in ('cases','cases_base'):
+                yield f'{case}_{axis}',common+line+(['--isc'] if group=='cases' else [])
+            elif group in ('full','full_fixed'):
                 both = common+['--lanes','1',str(cfg['path']['lanes']),'--capture']
-                yield f'full_{axis}_base',both
-                yield f'full_{axis}_isc',both+['--isc']
+                if group=='full_fixed':
+                    yield f'full_{axis}_fixed',both+['--isc','--fixed-force']
+                else:
+                    yield f'full_{axis}_base',both
+                    yield f'full_{axis}_isc',both+['--isc']
+            elif group=='motion':
+                short = [item for item in common if item!='--motion']
+                short += line+['--length',str(options['short_length_mm'])]
+                yield 'static_'+axis,short
+                for name in cfg['motion_cases']:
+                    yield name+'_'+axis,short+['--motion-case',name]
             elif group=='short':
                 both = common+line+['--capture','--length',str(options['short_length_mm'])]
                 yield 'adaptive_'+axis,both
@@ -57,12 +66,12 @@ def launch(cfg,args):
 
 if __name__=='__main__':
     cli = argparse.ArgumentParser()
-    cli.add_argument('group',choices=['short','full','cases'])
+    cli.add_argument('group',choices=['short','full','full_fixed','cases','cases_base','motion'])
     cli.add_argument('--out',type=Path,required=True)
     cli.add_argument('--axes',nargs='+',choices=['long','transverse'],default=['long','transverse'])
     cli.add_argument('--cases',nargs='+')
     cli.add_argument('--fast',action='store_true')
     args = cli.parse_args()
-    if args.cases and args.group!='cases':
-        cli.error('--cases 仅适用于 cases 组')
+    if args.cases and args.group not in ('cases','cases_base'):
+        cli.error('--cases 仅适用于病例组')
     raise SystemExit(launch(setup(),args))

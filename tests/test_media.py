@@ -7,7 +7,7 @@ import numpy as np
 
 from cardiacscan.capture import Capture
 from cardiacscan.comparison import check_pair, packets_for
-from cardiacscan.media_audit import verify_fk
+from cardiacscan.media_audit import verify_fk,check_control_frame
 from cardiacscan.onset import shifts
 from cardiacscan.render import recorded_follow, video_indices
 from cardiacscan.visual.recording import Recording
@@ -59,6 +59,14 @@ class CaptureAndPlayback(TestCase):
             self.assertAlmostEqual(p['time'], p['tick']/125)
         with self.assertRaises(IndexError):
             self.rec.packet(9)
+
+    def test_video_bound_to_first_servo_tick_target_and_mode(self):
+        b = self.rec.block(0)
+        s = dict(stage=np.r_[np.zeros(4),np.ones(4)],target_n=np.ones(8),compensating=np.zeros(8))
+        check_control_frame(b,s,self.rec.hz)
+        for key,wrong in [('tick',[4,5,8]),('stage',['follow']*3),('target_n',[1.,1.,.9]),('tracking',[0,1,0])]:
+            with self.subTest(key=key),self.assertRaises(AssertionError):
+                check_control_frame(dict(b,**{key:np.array(wrong)}),s,self.rec.hz)
 
     def test_force_history_across_chunks(self):
         data = self.rec.history(7, .1)
