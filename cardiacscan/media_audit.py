@@ -104,6 +104,44 @@ def check_recording(rec,cfg):
     return result
 
 
+def check_photo(path,rec):
+    """同步照核对未叠字的灰度区，场景和局部照另外核对绑定的曝光与力包。"""
+    import cv2
+    from PIL import Image
+    from .render import CREDIT
+    with path.with_suffix('.json').open(encoding='utf8') as f:
+        meta = json.load(f)
+    rec.hd = meta.get('native_hd',False)
+    mode,index = meta['mode'],meta['index']
+    if mode not in ('frame','photo','section') or meta['task']!=rec.task or meta['output']!=path.name:
+        raise ValueError('照片任务、类型或文件名不符')
+    if not rec.native or any(meta.get(k)!=v for k,v in rec.display_meta().items()):
+        raise ValueError('照片病例或声束分辨率不符')
+    r = rec.packet(index)
+    for k in ('tick','force_n','arc_mm','coverage'):
+        np.testing.assert_allclose(r[k],meta[k],rtol=0,atol=1e-10)
+    if r['time']!=meta['t']:
+        raise ValueError('照片曝光时间不符')
+    stamp = f"{rec.native['case']} / {rec.task} / {index} / {r['time']} s"
+    result = dict(index=index,tick=int(r['tick']),source_s=r['time'],mode=mode)
+    with Image.open(path) as img:
+        img.load()
+        size = (1920,1080) if mode=='frame' else (2880,1800)
+        if img.size!=size or img.format!='PNG' or img.info.get('Frame')!=stamp or img.info.get('Source')!=CREDIT:
+            raise ValueError('尺寸、PNG 标记或数据署名有误')
+        if mode=='section':
+            np.testing.assert_allclose([r['depth_mm'],r['fem_force_n']],
+                                       [meta['depth_mm'],meta['contact_load_n']],rtol=0,atol=1e-10)
+        if mode=='frame':
+            x,y,w,h = rec.image_box(1271,190,562)
+            target = cv2.resize(rec.display(r,meta['display_gain']),(w,h))
+            # 最右 21 列有图内深度刻度。
+            actual = np.asarray(img.convert('RGB'))[y:y+h,x:x+w-21,:]
+            np.testing.assert_array_equal(actual,np.repeat(target[:,:-21,None],3,axis=2))
+            result['exact_pixels'] = h*(w-21)
+    return result
+
+
 def video_stream(path):
     cmd = [shutil.which('ffprobe'),'-v','error','-select_streams','v:0','-show_entries',
            'stream=codec_name,nb_frames,width,height,pix_fmt,avg_frame_rate,duration','-of','json',str(path)]
@@ -193,6 +231,7 @@ def main():
     cli.add_argument('--recording',action='store_true')
     cli.add_argument('--full-follow',action='store_true',help='另核对每段影片的首末跟随帧')
     cli.add_argument('--video',type=Path,nargs='+',default=[])
+    cli.add_argument('--photo',type=Path,nargs='+',default=[],help='核对 TRUSTED 场景、同步照和剖面照')
     cli.add_argument('--interval',type=int,default=125)
     cli.add_argument('--max-mae',type=float,default=3.)
     cli.add_argument('--config',type=Path,default=ROOT/'config.yaml')
@@ -200,13 +239,15 @@ def main():
     args = cli.parse_args()
     if args.interval<1 or args.max_mae<=0:
         cli.error('抽样间隔和误差阈值必须为正')
-    if not (args.recording or args.video):
-        cli.error('请指定采集核对或视频文件')
+    if not (args.recording or args.video or args.photo):
+        cli.error('请指定采集核对、视频或照片文件')
     cfg = setup(args.config)
     rec = Recording(args.run,cfg,args.route)
     report = {}
     if args.recording:
         report['recording'] = check_recording(rec,cfg)
+    for photo in args.photo:
+        report[photo.name] = check_photo(photo,rec)
     for video in args.video:
         report[video.name] = check_video(video,rec,args.interval,args.full_follow)
         if report[video.name]['max_frame_mae']>args.max_mae:

@@ -18,6 +18,11 @@ out vec3 normal;
 out vec4 shadow_pos;
 out vec3 local;
 void main(){
+    if(kind==8){
+        local=vec3(in_pos.x,in_normal.x,in_pos.z);
+        gl_Position=view_proj*model*vec4(in_pos,1.);
+        return;
+    }
     vec3 p=in_pos;
     vec3 n=in_normal;
     local = in_pos;

@@ -123,14 +123,41 @@ class Scene:
         p['section'] = int(section)
         self.ctx.disable(gl.BLEND)
         for name,vao,color,kind in self.objects:
-            if (shadow and kind==1) or (kind==7 and not section):
+            if (shadow and kind in (1,8)) or (kind in (7,8) and not section):
                 continue
             if kind>=5 and not shadow:
                 self.ctx.enable(gl.BLEND)
             self.matrix('model',poses[name])
             p['base_color'] = color
             p['kind'] = kind
+            if kind==8:
+                self.frame.depth_mask = False
             vao.render()
+            if kind==8:
+                self.frame.depth_mask = True
+
+    def cutaway(self,packet,pixels,settings):
+        from .section import cut_cells
+        if not self.native or self.objects[-1][-1]!=7:
+            raise ValueError('剖面特写需要原生体和声束平面')
+        faces = cut_cells(self.native.nodes+packet['u_m'],packet['acoustic'])
+        buf = self.ctx.buffer(faces.tobytes())
+        vao = self.ctx.vertex_array(self.program,[(buf,'3f 1f','in_pos','in_normal')])
+        standard = self.echo
+        self.echo = self.ctx.texture(pixels.shape[::-1],1,dtype='f1')
+        self.echo.repeat_x = self.echo.repeat_y = False
+        # 局部剖面只显示探头组件、仿体与台面，避免近景被 UR5 基座遮挡。
+        original = self.objects
+        self.objects = [o for o in original if o[0] in ('body','acoustic','tool','camera') or o[3]==1]
+        self.objects.insert(-1,('acoustic',vao,(1.,1.,1.),8))
+        try:
+            return self.image(dict(packet,bmode=pixels),*settings,section=True)
+        finally:
+            self.objects = original
+            self.echo.release()
+            self.echo = standard
+            vao.release()
+            buf.release()
 
     def image(self,packet,focus,direction,distance,span,*,section=False):
         poses = self.poses(packet)

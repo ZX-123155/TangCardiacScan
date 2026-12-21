@@ -38,6 +38,19 @@ float lineGrid(vec2 p){
 }
 void main(){
     if(shadow_pass==1){frag=vec4(1.);return;}
+    if(kind==8){
+        float width=max(fwidth(local.y),.000001);
+        float edge=1.-smoothstep(.35*width,1.15*width,local.y);
+        float strength=.20+.16*(1.-smoothstep(.0,.16,local.z));
+        vec2 uv=local.xz/fan_size+vec2(.5,0.);
+        if(all(greaterThanEqual(uv,vec2(0.))) && all(lessThanEqual(uv,vec2(1.)))
+          && texture(fan_echo,uv).r>.002){
+            strength=.10;
+            edge*=.09;
+        }
+        frag=vec4(mix(vec3(.87,.65,.47),vec3(1.,.89,.72),edge),strength+.36*edge);
+        return;
+    }
     float off=0.;
     if (section==1){
         if(kind==7){

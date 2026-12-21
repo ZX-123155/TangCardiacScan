@@ -81,13 +81,15 @@ class Recording:
             return NativeModel(cfg,self.native)
         return None
 
+    def high_resolution(self,packet):
+        from ..trusted.hd import read
+        data = read(self.folder,packet,self.native['prepared']['native.npy'],self.hd_timeout)
+        if data.shape!=(self.beam['high_px'],)*2:
+            raise ValueError('显示分辨率不符')
+        return data
+
     def display(self,packet,gain):
-        data = packet['bmode']
-        if self.hd:
-            from ..trusted.hd import read
-            data = read(self.folder,packet,self.native['prepared']['native.npy'],self.hd_timeout)
-            if data.shape!=(self.beam['high_px'],)*2:
-                raise ValueError('显示分辨率不符')
+        data = self.high_resolution(packet) if self.hd else packet['bmode']
         lo,hi = self.window
         if not 0<=lo<hi<=255:
             raise ValueError('显示窗无效')

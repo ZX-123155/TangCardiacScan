@@ -41,5 +41,14 @@ class Display:
     def photo(self,index):
         return Image.fromarray(self.scene.image(self.rec.packet(index),*self.view))
 
+    def section(self,index):
+        packet = self.rec.packet(index)
+        pixels = self.rec.high_resolution(packet)
+        tip = packet['probe'][:3,3]
+        side = -.50 if self.rec.task=='long' else -.16
+        direction = packet['probe'][:3,:3] @ [-1.,side,-.43]
+        rgb = self.scene.cutaway(packet,pixels,(tip+[0,0,-.009],direction,.62,.232))
+        return Image.fromarray(rgb)
+
     def close(self):
         self.scene.close()

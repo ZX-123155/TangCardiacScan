@@ -128,7 +128,7 @@ def run(args):
     from .visual.display import Display
     from .visual.layout import SCENE
     cfg = setup(args.config)
-    pic = args.mode=='photo'
+    pic = args.mode in ('photo','section')
     size = (2880,1800) if pic else SCENE
     view = Display(cfg,args.run,args.route,size)
     args.trusted = bool(view.rec.native)
@@ -145,15 +145,24 @@ def run(args):
         else:
             index = round(args.at*view.rec.hz)
             r = view.rec.packet(index)
-            img = view.photo(index) if pic else view.screen(index,0,args.gain)
+            if args.mode=='section':
+                img = view.section(index)
+            else:
+                img = view.photo(index) if pic else view.screen(index,0,args.gain)
             from PIL.PngImagePlugin import PngInfo
             provenance = PngInfo()
             if view.rec.native:
                 provenance.add_text('Source',CREDIT)
+                if args.mode=='section':
+                    provenance.add_text('View','Detail view. Probe, deformed FE cells, B-mode and segmentation. '
+                                        'Illustrative colors. Robot links omitted from the close-up.')
                 provenance.add_text('Frame',f"{view.rec.native['case']} / {view.rec.task} / {index} / {r['time']} s")
             img.save(args.out,pnginfo=provenance)
             info = dict(index=index,tick=r['tick'],t=r['time'],force_n=r['force_n'],arc_mm=r['arc_mm'],
                         coverage=r['coverage'],display_gain=None if pic else args.gain)
+            if args.mode=='section':
+                info.update(depth_mm=r['depth_mm'],contact_load_n=r['fem_force_n'],
+                            mesh='deformed element intersections',color='illustrative')
         info.update(output=args.out.name,task=view.rec.task,gpu=view.renderer,mode=args.mode,
                     **view.rec.display_meta())
         save(args.out.with_suffix('.json'),info)
@@ -164,7 +173,7 @@ def run(args):
 
 def main():
     cli = argparse.ArgumentParser()
-    cli.add_argument('mode',choices=['photo','frame','video'])
+    cli.add_argument('mode',choices=['photo','frame','video','section'])
     cli.add_argument('--run',type=Path,required=True)
     cli.add_argument('--route',type=Path,required=True)
     cli.add_argument('--out',type=Path,required=True)
@@ -186,6 +195,8 @@ def main():
     args = cli.parse_args()
     if args.fps<=0 or args.speed<=0 or (args.gain is not None and args.gain<=0) or args.threads<=0:
         cli.error('帧率、倍率、显示增益和线程数必须为正')
+    if args.mode=='section':
+        args.native_hd = True
     if not np.isfinite(args.hd_timeout) or args.hd_timeout<0 or (args.hd_timeout and not args.native_hd):
         cli.error('高清帧等待时间应为非负有限秒数，等待须同时启用 --native-hd')
     if args.all_phases and (args.mode!='video' or args.follow_recording or args.start is not None or args.duration is not None):
