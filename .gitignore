@@ -1,0 +1,16 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+*.log
+local/
+results/
+*.local.*
+*.nii*
+*.pt
+*.pth
+*.onnx
+*.npz
+*.pdf
+*.csv
+*.mp4
+.env
