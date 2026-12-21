@@ -1,0 +1,95 @@
+seed: 20241221
+# 相对于项目根目录
+lmr: ../lmr_ur5
+renal: ../ForceU-VLA2/renal-isaac
+camera:
+  height: 670
+  trials: 20
+  iterations: 5
+  tolerance: 10
+  pixel_noise: 0.8
+  depth_noise: 0.9
+  initial_shift: [65, 50, 35]
+  initial_angle_deg: [7, 7, 9]
+  landmarks: [[-150, 195], [150, 195], [-108, -155], [108, -155]]
+cloud:
+  step: 0.85
+  depth_noise: 0.18
+  voxel: 0.8
+  coarse: 5
+  z_range: [110, 245]
+  dbscan_radius: 2.2
+  min_neighbors: 5
+  icp_threshold: 2.0
+  outliers: 1500
+  registration_gate: 5
+path:
+  proportions: [0.4, 0.25, 0.3]
+  lanes: 8
+  slice_mm: 0.8
+  control_points: 20
+  degree: 3
+  step_mm: 0.8
+  neighbors: 260
+  samples: 4097
+  theta_deg: 0
+  smoothing_mm: 4
+control:
+  speed_mm_s: 0.5
+  max_steer_deg: 2.0
+  slew_deg_s: 0.65
+  image_hz: 50
+  update_hz: 30
+  force_hz: 200
+  depth_hz: 30
+  latency_ms: 32
+  motion_mm: [6.5, 1.5, 0.45]
+  motion_period_s: 32
+  motion_yaw_deg: 0.35
+  start_motion_s: 48
+  seed_deg: [130, -110, 105, -95, -90, 40]
+  log_every: 2500
+  initial_lateral_mm: 7
+  phantom_shift_mm: [-100, 50, -30]
+  scale: 1.0
+kidney:
+  width_mm: 40
+  sweep_mm: 21
+  cloud:
+    kidney: true
+    capture_mm: [-116, 116, -85, 85]
+    overlap_mm: 97
+    z_range: [75, 170]
+    step: 0.43
+    voxel: 0.4
+  sector_coverage: 0.60
+tracker:
+  kidney_mm: [-115, 116, -85, 86]
+  seed: 425
+  depth_noise_mm: 0.08
+  pitch_mm: 3
+  history: 32
+  max_points: 1600
+isc:
+  bins: 24
+  mean_gate: 0.16
+  gain: 1.0
+  angle_deg: 79
+  radial_mm: [24, 115]
+  step_mm: 1.4
+  minimum_coverage: 0.7
+  rule: edge
+  apex_mm: [0, 0, 0]
+  gain_image: 1.0
+audit:
+  start_deg: [-20, -10, 0, 10, 20]
+  planes_deg: [0, 90]
+  steps: 12
+  bound_deg: 40
+  gains: [0.75, 1.0, 1.25]
+  usforce_mm: [22, 95]
+  blocks: 5
+  gap: 2
+  sector_gates: [0.35, 0.60, 0.80]
+  real_box_mm: [470, -120, 170, 560, -45, 290]
+  widths_mm: [0.8, 2, 4, 8]
