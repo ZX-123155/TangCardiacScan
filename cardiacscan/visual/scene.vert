@@ -1,6 +1,10 @@
 #version 330
 in vec3 in_pos;
 in vec3 in_normal;
+in vec3 in_grid;
+uniform int native_volume;
+uniform sampler3D material;
+uniform sampler3D displacement;
 uniform mat4 view_proj;
 uniform mat4 light_vp;
 uniform mat4 model;
@@ -17,7 +21,18 @@ void main(){
     vec3 p=in_pos;
     vec3 n=in_normal;
     local = in_pos;
-    if(kind>=4){
+    if(kind>=4 && kind<=6 && native_volume==1){
+        p+=texture(displacement,in_grid).xyz;
+        mat3 rest, deformed;
+        vec3 scale=vec3(textureSize(material,0));
+        for(int i=0;i<3;i++){
+            vec3 s=vec3(0.);
+            s[i]=0.5/scale[i];
+            rest[i]=texture(material,in_grid+s).xyz-texture(material,in_grid-s).xyz;
+            deformed[i]=rest[i]+texture(displacement,in_grid+s).xyz-texture(displacement,in_grid-s).xyz;
+        }
+        n=transpose(inverse(deformed))*(transpose(rest)*n);
+    }else if(kind>=4 && kind<=6){
         vec2 uv=(p.xy-centre)/pad_size+0.5;
         vec2 shape=vec2(textureSize(field,0));
         uv=(uv*(shape-1.0)+0.5)/shape;

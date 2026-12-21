@@ -30,18 +30,22 @@ def camera(focus,direction,distance,span,aspect):
     return eye,m @ view(eye,focus)
 
 
-def load_mesh(ctx,program,rig,sim):
+def load_mesh(ctx,program,rig,sim,native):
     parts = []
-    for item in assembly(rig,sim):
+    for item in assembly(rig,sim,native):
         data = ctx.buffer(item.mesh.tobytes())
-        vao = ctx.vertex_array(program,[(data,'3f 3f','in_pos','in_normal')])
+        attrs = [(data,'3f 3f','in_pos','in_normal')]
+        if native and 4<=item.kind<=6:
+            uvw = ctx.buffer(native.uvw(item.mesh[:,:3]).tobytes())
+            attrs.append((uvw,'3f','in_grid'))
+        vao = ctx.vertex_array(program,attrs)
         rgb = tuple(x/255 for x in bytes.fromhex(item.color))
         parts.append((item.parent,vao,rgb,item.kind))
     return parts
 
 
 class Scene:
-    def __init__(self,rig,sim,ctrl,size,samples=4,shadow_size=2048):
+    def __init__(self,rig,sim,ctrl,size,samples=4,shadow_size=2048,*,native=None):
         self.rig,self.size = rig,size
         self.shift = np.eye(4)
         self.shift[:3,3] = np.array(ctrl['phantom_shift_mm'])*.001
@@ -57,7 +61,26 @@ class Scene:
         self.depth = ctx.framebuffer(depth_attachment=self.shadow)
         self.field = ctx.texture(tuple(sim.CONFIG['grid_shape'][:2]),1,dtype='f4')
         self.field.repeat_x = self.field.repeat_y = False
-        self.objects = load_mesh(ctx,self.program,rig,sim)
+        self.native = native
+        self.program['native_volume'] = int(native is not None)
+        self.program['fan_echo'] = 4
+        self.program['section'] = 0
+        self.program['material'] = 2
+        self.program['displacement'] = 3
+        if native:
+            from .native import volume_bytes
+            size3d = native.nodes.shape[:3]
+            beam = native.beam
+            shape = (beam['image_px'],)*2
+            self.echo = ctx.texture(shape,1,dtype='f1')
+            self.echo.repeat_x = self.echo.repeat_y = False
+            self.program['fan_size'] = (beam['width_mm']*.001,beam['depth_mm']*.001)
+            self.material = ctx.texture3d(size3d,3,volume_bytes(native.nodes),dtype='f4')
+            self.offset = ctx.texture3d(size3d,3,dtype='f4')
+            for tex in (self.material,self.offset):
+                tex.repeat_x = tex.repeat_y = tex.repeat_z = False
+                tex.filter = gl.LINEAR,gl.LINEAR
+        self.objects = load_mesh(ctx,self.program,rig,sim,native)
         self.setup(sim)
 
     def setup(self,sim):
@@ -86,14 +109,21 @@ class Scene:
             raise ValueError('渲染 FK 与记录探头偏差超界')
         poses = {n:b for (n,_),b in zip(self.rig.links,bones,strict=True)}
         poses.update(tool=tool,camera=cam,body=packet['motion'] @ self.shift,base=np.eye(4))
+        if self.native:
+            from ..trusted.source import ACOUSTIC
+            poses['acoustic'] = tip @ ACOUSTIC
+            restored = poses['body'] @ packet['acoustic']
+            if np.max(abs(poses['acoustic']-restored))>1e-6:
+                raise ValueError('接触声窗与超声切片位姿不符')
         return poses
 
-    def draw(self,poses,shadow=False):
+    def draw(self,poses,shadow=False,section=False):
         p = self.program
         p['shadow_pass'] = int(shadow)
+        p['section'] = int(section)
         self.ctx.disable(gl.BLEND)
         for name,vao,color,kind in self.objects:
-            if shadow and kind==1:
+            if (shadow and kind==1) or (kind==7 and not section):
                 continue
             if kind>=5 and not shadow:
                 self.ctx.enable(gl.BLEND)
@@ -102,9 +132,19 @@ class Scene:
             p['kind'] = kind
             vao.render()
 
-    def image(self,packet,focus,direction,distance,span):
+    def image(self,packet,focus,direction,distance,span,*,section=False):
         poses = self.poses(packet)
-        self.field.write(np.ascontiguousarray(packet['surface_mm'].T*.001,'f').tobytes())
+        if self.native:
+            from .native import volume_bytes
+            self.offset.write(volume_bytes(packet['u_m']))
+            if section:
+                self.echo.write(packet['bmode'].tobytes())
+                self.echo.use(4)
+                self.matrix('in_probe',np.linalg.inv(poses['acoustic']))
+            self.material.use(2)
+            self.offset.use(3)
+        else:
+            self.field.write(np.ascontiguousarray(packet['surface_mm'].T*.001,'f').tobytes())
         self.field.use(0)
         self.program['tip'] = tuple(packet['probe'][:3,3])
         centre = np.array([*self.rig.kidney['block_center_xy_m'],0.,1.])
@@ -120,7 +160,7 @@ class Scene:
         eye,proj = camera(focus,direction,distance,span,self.size[0]/self.size[1])
         self.matrix('view_proj',proj)
         self.program['eye'] = tuple(eye)
-        self.draw(poses)
+        self.draw(poses,section=section and self.native is not None)
         self.ctx.copy_framebuffer(self.output,self.frame)
         rgb = self.output.read(components=3,alignment=1)
         return np.frombuffer(rgb,np.uint8).reshape(self.size[1],self.size[0],3)[::-1].copy()

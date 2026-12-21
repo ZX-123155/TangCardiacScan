@@ -49,7 +49,8 @@ class Period:
 
 def check_pair(runs, fps):
     a, b = [r.rec.info for r in runs]
-    for key in ('config', 'route_sha256', 'usforce_sha256', 'sources', 'tracker', 'renal_sources', 'kidney'):
+    source = ('trusted','trusted_settings') if 'trusted' in a else ('usforce_sha256',)
+    for key in ('config', 'route_sha256', *source, 'sources', 'tracker', 'renal_sources', 'kidney'):
         if a[key]!=b[key]:
             raise ValueError(f'对照条件不一致 {key}')
     for key in ('kidney', 'length', 'lanes', 'raw'):
@@ -77,7 +78,8 @@ def render(args, cfg, runs, ids):
     from renal_sim.rig import Rig
     from .visual.comparison import SIZE, background, frame
     from .visual.gpu import Scene
-    scene = Scene(Rig(cfg['lmr'], config()), simulator(cfg), runs[0].rec.info['config'], SIZE)
+    scene = Scene(Rig(cfg['lmr'], config()), simulator(cfg), runs[0].rec.info['config'], SIZE,
+                  native=runs[0].rec.model(cfg))
     tmp = args.out.with_suffix('.part.mp4')
     bg = background(runs)
     try:
@@ -108,7 +110,8 @@ def audit(args, runs, ids, cfg):
     stream = video_stream(args.out)
     if int(stream['nb_frames'])!=len(ids) or abs(float(stream['duration'])-runs[0].duration)>.001:
         raise ValueError('对照片段长度不符')
-    meta = dict(stream=stream, display_gain=args.gain, start_s=runs[0].start, fps=args.fps)
+    meta = dict(stream=stream, display_gain=args.gain, start_s=runs[0].start, fps=args.fps,
+                **runs[0].rec.display_meta())
     values = np.loadtxt(args.out.with_suffix('.frames.csv'), delimiter=',', skiprows=1, ndmin=2)
     if len(values)!=len(ids):
         raise ValueError('逐帧台账不全')
@@ -140,7 +143,7 @@ def main():
     cli.add_argument('--codec', choices=['libx264','h264_nvenc'], default='libx264')
     cli.add_argument('--ffmpeg', default='ffmpeg')
     cli.add_argument('--threads', type=int, default=3)
-    cli.add_argument('--gain', type=float, default=1.7)
+    cli.add_argument('--gain', type=float)
     cli.add_argument('--quality', type=int, default=17)
     cli.add_argument('--interval', type=int, default=25)
     cli.add_argument('--max-mae', type=float, default=3.)
@@ -148,6 +151,9 @@ def main():
     args = cli.parse_args()
     cfg = setup(args.config)
     runs = [Period(args.frozen, cfg, args.route, True), Period(args.live, cfg, args.route, False)]
+    args.trusted = bool(runs[0].rec.native)
+    if args.gain is None:
+        args.gain = 1. if args.trusted else 1.7
     ids = check_pair(runs, args.fps)
     if args.at is not None and (args.at<0 or round(args.at*args.fps)>=len(ids) or args.check_only):
         cli.error('定格时间越界或模式不符')

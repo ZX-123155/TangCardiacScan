@@ -46,7 +46,7 @@ def background(rec):
     d.line((1254,176,1858,176),LINE,1)
     plane = '长轴' if rec.task=='long' else '横轴'
     text(d,1255,138,'B 模超声   ·   '+plane,27,INK,'bold')
-    text(d,1857,140,'USForce 重切片',21,SECOND,'base','rm')
+    text(d,1857,140,rec.label+' 重切片',21,SECOND,'base','rm')
     d.line((1254,767,1858,767),LINE,1)
     d.line((32,866,1887,866),LINE,2)
     d.line((983,889,983,1050),LINE,1)
@@ -58,12 +58,11 @@ def background(rec):
 
 def ultrasound(img,d,r,rec,gain):
     size = 562
-    pixels = cv2.resize(np.clip(r['bmode'].astype('f')*gain,0,255).astype('uint8'),
-                        (size,size),interpolation=cv2.INTER_LINEAR)
-    left,top = 1552-size//2,190
+    left,top,width,height = rec.image_box(1552-size//2,190,size)
+    pixels = cv2.resize(rec.display(r,gain),(width,height),interpolation=cv2.INTER_LINEAR)
     img.paste(Image.fromarray(pixels),(left,top))
     for depth in range(0,141,10):
-        y = round(top+depth/rec.beam['depth_mm']*size)
+        y = round(top+depth/rec.beam['depth_mm']*height)
         d.line((1812,y,1825 if depth%20==0 else 1819,y),SOFT,2)
         if not depth%20:
             text(d,1834,y,depth,16,SECOND,'mono')
@@ -111,15 +110,19 @@ def progress(d,rec,r):
     coords = rec.xy
     if rec.task=='transverse':
         coords = np.column_stack([-coords[:,1],coords[:,0]])
-    points = (coords-coords.min(0))/np.ptp(coords,axis=0)*[274,133]+[1552,905]
+    span = np.ptp(coords,axis=0)
+    points = (coords-coords.min(0))/np.maximum(span,1e-9)*[274,133]+[1552,905]
+    if span[1]<1e-9:
+        points[:,1] = 970
     k = np.searchsorted(rec.arc,arc,side='right')
     d.line(list(map(tuple,points)),LINE,3,joint='curve')
     dot = [np.interp(arc,rec.arc,p) for p in points.T]
     d.line([*map(tuple,points[:k]),tuple(dot)],TEAL,3,joint='curve')
     x,y = dot
     d.ellipse((x-8,y-8,x+8,y+8),fill=ORANGE,outline=INK,width=2)
-    text(d,1530,905,'A',17,SOFT,'mono')
-    text(d,1530,1038,'B',17,SOFT,'mono')
+    for c,point in zip('AB',(points[0],points[-1])):
+        u,v = point
+        text(d,u-19 if u<1650 else u+10,v,c,17,SOFT,'mono')
 
 
 def overlay(bg,scene,detail,rec,r,speed,gain):
@@ -129,7 +132,11 @@ def overlay(bg,scene,detail,rec,r,speed,gain):
     if detail is not None:
         d.rectangle((49,589,407,820),PANEL,outline='#527284',width=2)
         img.paste(Image.fromarray(detail),(52,592))
-        text(d,68,615,'探头特写',18,INK,'bold')
+        text(d,68,615,'声束切面' if rec.native else '探头特写',18,INK,'bold')
+    if rec.native:
+        text(d,1256,747,'448 px   同位姿高清重切' if rec.hd else '112 px   控制输入',15,SOFT)
+        text(d,824,53,'自适应力控' if not rec.info['options']['fixed_force'] else '固定目标力',21,TEAL)
+        text(d,981,53,'三维有限元体模',21,SECOND)
     text(d,1342,50,'仿真回放',23,SECOND)
     text(d,1475,51,f'{speed:g}×' if speed else '定格',24,TEAL,'num' if speed else 'base')
     text(d,1883,51,timecode(r['time']),36,INK,'mono','rm')

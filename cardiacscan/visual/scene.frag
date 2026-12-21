@@ -8,6 +8,10 @@ uniform vec2 centre;
 uniform vec3 body_center;
 uniform vec3 tip;
 uniform int shadow_pass;
+uniform int section;
+uniform sampler2D fan_echo;
+uniform vec2 fan_size;
+uniform mat4 in_probe;
 in vec3 normal;
 in vec3 point;
 in vec4 shadow_pos;
@@ -34,6 +38,21 @@ float lineGrid(vec2 p){
 }
 void main(){
     if(shadow_pass==1){frag=vec4(1.);return;}
+    float off=0.;
+    if (section==1){
+        if(kind==7){
+            vec2 uv=local.xz/fan_size+vec2(.5,0.);
+            float b=texture(fan_echo,uv).r;
+            if(b<.002) discard;
+            vec3 col=mix(vec3(.03,.22,.35),vec3(.73,.99,1.),smoothstep(.17,.70,b));
+            frag=vec4(col,.53);
+            return;
+        }
+        if(kind>=4){
+            off=(in_probe*vec4(point,1.)).y;
+            if(off*(in_probe*vec4(eye,1.)).y>0.) discard;
+        }
+    }
     vec3 n=normalize(normal);
     vec3 v=normalize(eye-point);
     if(kind>=5 && dot(n,v)<0.) discard;
@@ -96,5 +115,11 @@ void main(){
         color+=.10*pow(max(0.,dot(n,h)),44.)*vec3(1.,.75,.62);
     }
     color=color/(1.+.48*max(color-.42,vec3(0.)));
-    frag=vec4(pow(max(color,vec3(.001)),vec3(1./2.2)),opacity);
+    vec3 out_rgb=pow(max(color,vec3(.001)),vec3(1./2.2));
+    if(section==1 && kind>=4){
+        float outline=1.-smoothstep(.00035,.0017,abs(off));
+        out_rgb=mix(out_rgb,kind==4?vec3(.98,.69,.31):vec3(.82,.91,.96),outline);
+        opacity=max(opacity,outline);
+    }
+    frag=vec4(out_rgb,opacity);
 }

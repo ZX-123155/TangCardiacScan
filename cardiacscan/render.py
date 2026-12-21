@@ -12,6 +12,11 @@ import numpy as np
 from .common import ROOT,save,setup
 
 
+CREDIT = ('IRCAD France TRUSTED, Ndzimbong et al., Scientific Data 12, 615 (2025), '
+          'https://doi.org/10.1038/s41597-025-04467-1, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. '
+          'Modified: registration, deformation, B-mode reslicing, fixed display window and simulation rendering.')
+
+
 def contact_indices(rec):
     if not rec.total or not rec.info['released'] or not rec.info['reached']:
         raise ValueError('完整回放需要已到终点并卸载的采集')
@@ -86,6 +91,8 @@ def ffmpeg_command(args,tmp):
         params += ['-preset','fast','-crf',str(args.quality),'-threads',str(args.threads)]
     else:
         params += ['-preset','p5','-rc','vbr','-cq',str(args.quality),'-b:v','0']
+    if getattr(args,'trusted',False):
+        params += ['-metadata','comment='+CREDIT]
     return [ffmpeg,'-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1920x1080',
             '-r',str(args.fps),'-i','pipe:0','-an','-vf','scale=out_color_matrix=bt709:flags=bicubic',
             *params,'-g',str(2*args.fps),'-pix_fmt','yuv420p','-colorspace','bt709','-color_primaries',
@@ -124,18 +131,31 @@ def run(args):
     pic = args.mode=='photo'
     size = (2880,1800) if pic else SCENE
     view = Display(cfg,args.run,args.route,size)
+    args.trusted = bool(view.rec.native)
+    if args.gain is None:
+        args.gain = 1. if args.trusted else 1.7
     args.out.parent.mkdir(exist_ok=True,parents=True)
     try:
+        if args.native_hd and not args.trusted:
+            raise ValueError('只有 TRUSTED 能用同位姿原生高清重切')
+        view.rec.hd = args.native_hd
+        view.rec.hd_timeout = args.hd_timeout
         if args.mode=='video':
             info = movie(view,args)
         else:
             index = round(args.at*view.rec.hz)
             r = view.rec.packet(index)
             img = view.photo(index) if pic else view.screen(index,0,args.gain)
-            img.save(args.out)
+            from PIL.PngImagePlugin import PngInfo
+            provenance = PngInfo()
+            if view.rec.native:
+                provenance.add_text('Source',CREDIT)
+                provenance.add_text('Frame',f"{view.rec.native['case']} / {view.rec.task} / {index} / {r['time']} s")
+            img.save(args.out,pnginfo=provenance)
             info = dict(index=index,tick=r['tick'],t=r['time'],force_n=r['force_n'],arc_mm=r['arc_mm'],
                         coverage=r['coverage'],display_gain=None if pic else args.gain)
-        info.update(output=args.out.name,task=view.rec.task,gpu=view.renderer,mode=args.mode)
+        info.update(output=args.out.name,task=view.rec.task,gpu=view.renderer,mode=args.mode,
+                    **view.rec.display_meta())
         save(args.out.with_suffix('.json'),info)
         logger.info('已完成 {}',info)
     finally:
@@ -155,15 +175,19 @@ def main():
     cli.add_argument('--all-phases',action='store_true',help='含接近、接触、扫查、卸载与完成阶段')
     cli.add_argument('--duration',type=float)
     cli.add_argument('--speed',type=float,default=8.)
-    cli.add_argument('--gain',type=float,default=1.7)
+    cli.add_argument('--gain',type=float)
+    cli.add_argument('--native-hd',action='store_true',help='读取已复核的同位姿 448 px 切片')
+    cli.add_argument('--hd-timeout',type=float,default=0.,help='并行重切时，等待下一高清帧的最大秒数')
     cli.add_argument('--fps',type=int,default=25)
     cli.add_argument('--ffmpeg',default='ffmpeg')
     cli.add_argument('--codec',choices=['libx264','h264_nvenc'],default='libx264')
     cli.add_argument('--quality',type=int,default=17)
     cli.add_argument('--threads',type=int,default=3)
     args = cli.parse_args()
-    if args.fps<=0 or args.speed<=0 or args.gain<=0 or args.threads<=0:
+    if args.fps<=0 or args.speed<=0 or (args.gain is not None and args.gain<=0) or args.threads<=0:
         cli.error('帧率、倍率、显示增益和线程数必须为正')
+    if not np.isfinite(args.hd_timeout) or args.hd_timeout<0 or (args.hd_timeout and not args.native_hd):
+        cli.error('高清帧等待时间应为非负有限秒数，等待须同时启用 --native-hd')
     if args.all_phases and (args.mode!='video' or args.follow_recording or args.start is not None or args.duration is not None):
         cli.error('全流程只能回放已完成的整段采集')
     if args.follow_recording and (args.start is not None or args.duration is not None):

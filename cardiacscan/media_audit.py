@@ -54,6 +54,27 @@ def check_block(b,rec,s,im,offset):
     return len(rows)
 
 
+def check_native(block,rec,wrench):
+    from .trusted.source import ACOUSTIC
+    ctrl = rec.info['config']
+    mount = np.eye(4)
+    mount[:3,3] = np.array(ctrl['phantom_shift_mm'])*.001
+    expected = block['probe'] @ ACOUSTIC
+    actual = block['motion'] @ mount @ block['acoustic']
+    np.testing.assert_allclose(actual,expected,atol=1e-10,rtol=0)
+    u = block['u_m']
+    if not np.isfinite(u).all() or np.any(u[:,:,:,0,:]) or np.any(block['min_j']<=0.):
+        raise ValueError('三维位移、单元或基底不符')
+    if np.any(block['bmode'][block['fem_force_n']<=0.]):
+        raise ValueError('未耦合时出现回声')
+    if wrench is not None:
+        indices = block['tick']*ctrl['force_hz']//125-1
+        np.testing.assert_allclose(wrench[indices,6],block['fem_force_n'],atol=1e-10,rtol=0)
+        np.testing.assert_allclose(wrench[indices,7],block['depth_mm'],atol=1e-10,rtol=0)
+        np.testing.assert_array_equal(np.any(u!=0,axis=(1,2,3,4)),wrench[indices,7]>0)
+    return float(np.max(abs(expected-actual)))
+
+
 def check_recording(rec,cfg):
     from renal_sim.io import config
     from renal_sim.rig import Rig
@@ -63,15 +84,24 @@ def check_recording(rec,cfg):
     s = table(rec.folder/'servo.csv')
     im = table(rec.folder/'images.csv',images=True)
     frames,matched,diff = 0,0,0.
+    error,wrench = 0.,None
+    if rec.native and rec.info.get('wrench_fields'):
+        from .trusted.wrench import samples
+        wrench = samples(rec.folder,rec.info)
     for k in range((rec.total-1)//rec.chunk+1):
         block = rec.block(k)
         matched += check_block(block,rec,s,im,frames)
+        if rec.native:
+            error = max(error,check_native(block,rec,wrench))
         diff = max(diff,verify_fk(rig,block))
         frames += len(block['tick'])
     if not (frames==rec.total==rec.info['steps']*rec.hz//125 and matched==len(im['frame'])):
         raise ValueError('采集帧不完整')
-    return dict(frames=frames,ultrasound_in_contact=matched,max_fk_element_error=diff,
-                missing=0,reached=rec.info['reached'],released=rec.info['released'])
+    result = dict(frames=frames,ultrasound_in_contact=matched,max_fk_element_error=diff,
+                  missing=0,reached=rec.info['reached'],released=rec.info['released'])
+    if rec.native:
+        result.update(max_acoustic_error=error,wrench_matched=wrench is not None)
+    return result
 
 
 def video_stream(path):
@@ -108,8 +138,12 @@ def decode_samples(path,indices,rec,meta,interval,box=(1271,190,562)):
     sample = np.unique(np.r_[np.arange(0,len(indices),interval),len(indices)-1])
     # 等距点加末帧。逐项相加会在长片段触发 FFmpeg 的表达式解析深度上限。
     rule = f'not(mod(n,{interval}))+eq(n,{len(indices)-1})'
-    x,y,size = box
-    vf = f"select='{rule}',crop={size}:{size}:{x}:{y}:exact=1,scale=112:112:flags=area,format=gray"
+    import cv2
+    rec.hd = meta.get('native_hd',False)
+    if rec.native and any(meta.get(k)!=v for k,v in rec.display_meta().items()):
+        raise ValueError('视频病例、显示窗或分辨率与重放配置不符')
+    x,y,width,height = rec.image_box(*box)
+    vf = f"select='{rule}',crop={width}:{height}:{x}:{y}:exact=1,format=gray"
     cmd = [shutil.which('ffmpeg'),'-v','error','-xerror','-threads','3','-i',str(path),
            '-vf',vf,'-fps_mode','passthrough','-f','rawvideo','-']
     err = []
@@ -117,7 +151,7 @@ def decode_samples(path,indices,rec,meta,interval,box=(1271,190,562)):
         with process.stdout as stream:
             for j in sample:
                 packet = rec.packet(int(indices[j]))
-                target = (packet['bmode']*meta['display_gain']).clip(0,255)
+                target = cv2.resize(rec.display(packet,meta['display_gain']),(width,height)).astype(float)
                 pixels = stream.read(target.size)
                 if len(pixels)!=target.size:
                     raise ValueError(f'视频在第 {j} 帧提前结束')

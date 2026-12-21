@@ -100,35 +100,37 @@ def shell(sim):
     return grid(p,n),np.vstack(sides)
 
 
-def tool(rig):
+def tool(rig,native=None):
     h = rig.sensor['height_m']
     z = rig.mount[2,3]
     parts = [
         Shape(tube(.0385,0,h),'tool','E58032',3),
         Shape(tube(.0388,.001,.004),'tool','424E57'),
-        Shape(tube(.0388,h-.004,h-.001),'tool','424E57'),
+        Shape(tube(.0388,h-.004,h-.001),'tool','424E57')]
+    parts.extend(native.parts(rig) if native else [
         Shape(tube(.019,h,h+.05),'tool','536C7E',3),
         Shape(tube(.014,h+.05,z-.008),'tool','183749',3),
         Shape(tube(.0148,z-.020,z-.017),'tool','60B7BB'),
-        Shape(tube(.0145,z-.009,z),'tool','D6E6E7'),
+        Shape(tube(.0145,z-.009,z),'tool','D6E6E7')])
+    parts.extend([
         Shape(rounded([-.019,-.05,.042],[.055,.102,.010]),'tool','516375',3),
         Shape(rounded([-.038,-.094,.057],[.013,.018,.025]),'tool','516375',3),
         Shape(rounded([0,0,-.0125],[.090,.025,.025],.004),'camera','17928E',3),
-        Shape(rounded([0,0,.0002],[.085,.020,.002]),'camera','0C2632')]
+        Shape(rounded([0,0,.0002],[.085,.020,.002]),'camera','0C2632')])
     for x in (-.034,.012,.034):
         parts.extend([Shape(tube(.005,.001,.0025,(x,0)),'camera','486171'),
                       Shape(tube(.0037,.0025,.003,(x,0)),'camera','0F1928')])
     return parts
 
 
-def assembly(rig,sim):
+def assembly(rig,sim,native=None):
     colors = ['526C80','348AC5','D3DEE7','B8CDD9','3694D2','BAD1DE','3792CD']
     if (ROOT/'local/ur5_visual').is_dir():
         from .ur5 import links
         parts = [Shape(mesh,name,rgb,3) for name,mesh,rgb in links(rig)]
     else:
         parts = [Shape(robot_mesh(rig.geometry[name]),name,rgb,3) for (name,_),rgb in zip(rig.links,colors,strict=True)]
-    parts.extend(tool(rig))
+    parts.extend(tool(rig,native))
     parts.append(Shape(rounded([.07,0,-.036],[15.,15.,.036],.015),'base','455A6B',1))
     parts.append(Shape(tube(.099,-.018,0.),'base','3E5363',3))
     parts.append(Shape(tube(.0993,-.012,-.009),'base','92BACA'))
@@ -139,8 +141,10 @@ def assembly(rig,sim):
     floor = sim.CONFIG['block_base_m']
     parts.extend([Shape(rounded([*xy,floor-.014],[.267,.207,.028],.006),'body','374E61',3),
                   Shape(rounded([*xy,floor-.007],[.268,.208,.002],.0006),'body','8CAAB8'),
-                  Shape(rounded([*xy,floor-.001],[.241,.181,.0016]),'body','DDA77F'),
-                  Shape(kidney(sim),'body','A83931',4)])
+                  Shape(rounded([*xy,floor-.001],[.241,.181,.0016]),'body','DDA77F')])
+    if native:
+        return parts+native.shapes()
+    parts.append(Shape(kidney(sim),'body','A83931',4))
     top,sides = shell(sim)
     parts.extend([Shape(sides,'body','F7B77D',5),Shape(top,'body','FFCE98',6)])
     return parts

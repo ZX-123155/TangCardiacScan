@@ -25,7 +25,7 @@ def background(pair):
     for i, x in enumerate(SIDES):
         title = ('A     接触后冻结视觉参考', 'B     接触后更新视觉参考')[i]
         text(d, x, 136, title, 27, COLORS[i], 'bold')
-        text(d, x+910, 136, 'USForce   /   B 模重切片', 20, SECOND, 'base', 'rm')
+        text(d, x+910, 136, pair[i].rec.label+'   /   B 模重切片', 20, SECOND, 'base', 'rm')
         for j, label in enumerate(('切向偏差', '法向接触力', '扫查进给', '参考帧距今')):
             text(d, x+228*j+5, 618, label, 21, SECOND)
     d.line((34, 720, 1886, 720), LINE)
@@ -56,8 +56,9 @@ def panel(img, d, scene, run, packet, k, gain):
     offset, top, size = ECHO_BOX
     close = scene.image(packet, *CAMERA)
     img.paste(Image.fromarray(close), (x, top))
-    echo = np.clip(packet['bmode'].astype('f')*gain, 0, 255).astype('uint8')
-    img.paste(Image.fromarray(cv2.resize(echo, (size, size))), (x+offset, top))
+    echo = run.rec.display(packet,gain)
+    left,y,w,h = run.rec.image_box(x+offset,top,size)
+    img.paste(Image.fromarray(cv2.resize(echo, (w, h))), (left, y))
     status = '参考冻结' if not k else ('运动补偿中' if packet['tracking'] else '视觉在线')
     d.rounded_rectangle((x+13, top+14, x+162, top+58), 7, BG)
     d.ellipse((x+26, top+31, x+36, top+41), fill=COLORS[k])
