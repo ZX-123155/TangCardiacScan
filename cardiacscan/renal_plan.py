@@ -41,14 +41,18 @@ def build_route(sim, cloud, task, cfg, outdir):
     return info
 
 
-def plan(cfg,outdir):
+def plan(cfg,outdir,source='trusted'):
     from .cloud import reconstruct
     outdir.mkdir(parents=True,exist_ok=True)
-    sim = simulator(cfg)
+    if source=='trusted':
+        from .trusted.source import reference
+        sim = reference(cfg)
+    else:
+        sim = simulator(cfg)
     rng = np.random.default_rng(cfg['seed'])
     cloud_cfg = dict(cfg['cloud'],**cfg['kidney']['cloud'])
     cloud,reg = reconstruct(sim,cloud_cfg,rng,cfg['seed'])
-    summary = dict(registration=reg,seed=cfg['seed'],cloud=cloud_cfg,path=cfg['path'])
+    summary = dict(source=source,registration=reg,seed=cfg['seed'],cloud=cloud_cfg,path=cfg['path'])
     for task in ('long','transverse'):
         summary[task] = build_route(sim,cloud,task,cfg,outdir)
     save(outdir/'geometry.json',summary)
@@ -56,7 +60,9 @@ def plan(cfg,outdir):
 
 if __name__=='__main__':
     cli = argparse.ArgumentParser()
-    cli.add_argument('--out',type=Path,default=ROOT/'results/renal')
+    cli.add_argument('--out',type=Path)
+    cli.add_argument('--source',choices=['trusted','usforce'],default='trusted')
     cli.add_argument('--config',type=Path,default=ROOT/'config.yaml')
     args = cli.parse_args()
-    plan(setup(args.config),args.out)
+    folder = ROOT/'results'/('trusted/plans' if args.source=='trusted' else 'renal')
+    plan(setup(args.config),args.out or folder,args.source)

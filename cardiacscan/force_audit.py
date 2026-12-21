@@ -80,7 +80,8 @@ def inspect(path):
 def compare(directory, task):
     paths = [directory/(label+'_'+task) for label in ('adaptive','fixed')]
     (a, u), (b, v) = [inspect(p) for p in paths]
-    for key in ('sources','config','isc','kidney','tracker','route_sha256','usforce_sha256','renal_sources'):
+    source = ('trusted','trusted_settings') if 'trusted' in a else ('usforce_sha256',)
+    for key in ('sources','config','isc','kidney','tracker','route_sha256','renal_sources',*source):
         if a[key]!=b[key]:
             raise ValueError(f'对照输入不一致 {key}')
     for key in set(a['options'])|set(b['options']):

@@ -2,6 +2,23 @@ seed: 20241221
 # 相对于项目根目录
 lmr: ../lmr_ur5
 renal: ../ForceU-VLA2/renal-isaac
+trusted:
+  root: ../ForceU-VLA2/results/Renal3D89
+  case: 755L
+  source: trusted
+  radial_mm: [22, 95]
+  calibration:
+    widths_deg: [60, 54, 48, 42, 36, 30]
+    lanes: [1, 4, 8]
+    fractions: [0, 0.5, 1]
+    depth_mm: 9
+    usable_fraction: 0.80
+  aperture_deg: 48
+  short_lane: 8
+  short_length_mm: 24
+  frozen_unload_s: 98
+visual:
+  display_window: [45, 175]
 camera:
   height: 670
   trials: 20

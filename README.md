@@ -1,38 +1,31 @@
 # TangCardiacScan · 肾脏超声连续扫查
 
-将 [Tang 等（2024）](https://doi.org/10.3389/frobt.2024.1383732) 的体位校正、曲面路径与图像伺服方法用于肾脏仿体。保留原仓库名。核心问题是探头接触后能否跟随移动仿体，超声反馈又改变了什么。
+本项目把 [Tang 等（2024）](https://doi.org/10.3389/frobt.2024.1383732) 的曲面路径与灰度图像伺服迁移到移动肾脏仿体。主实验使用 [IRCAD TRUSTED](https://www.ircad.fr/research-and-development/dataset-trusted/) 原生三维超声、Renal3D89 的双曲率凸阵探头和三分量有限元模型。保留仓库原名。真机控制代码只接入内存设备，全部结果来自离线仿真。
 
-**本地先看 `results/media/UR5_contact_AB.mp4`。** 同一段横轴仿体运动下，左侧冻结视觉参考，右侧保持更新。再看 `UR5_transverse_cycle_8x.mp4` 和 `UR5_long_cycle_8x.mp4`，能看到接近、接触、八线往返与卸载。照片是 `UR5_kidney_scene.png`，带同一时刻超声的截图是 `UR5_kidney_sync.png`。本仓库不上传原图、逐帧文件、视频、权重和本机配置。
+## 接触后跟随
 
-## 已验证的范围
+- 使用 `lmr_ur5` 中的真实接触控制器、标定运动学、运动生成、配准、调力和保护逻辑。[现场配置变更](https://github.com/ZX-123155/lmr_ur5/commit/90bc61e887cd9daf244714c2dc9b0d12ff94cdcb)去掉统一冻结。非定时连续双点扫查持续接收视觉参考，普通单点按压仍固定。移动档保留显式 `--scan-allow-motion` 约束。
+- 在 755L 的同一 32 s 运动周期，关闭图像转角、仅改变接触后视觉更新设置。长轴切向偏差 RMS 从 4.623 降到 1.885 mm，横轴从 4.714 降到 1.857 mm。冻结组停在起点，在线组继续进给。误差对应各自当前应到达的体表点。
+- 连续跟随中，目标力随控制器内部切向误差改变。短线对照中调力后的目标最低 9.644 和 9.665 N。相对固定 10 N，峰值降幅不足 0.04 N，平均跟踪误差没有降低。
 
-- 运动仿体动态扫查开启图像伺服后，长轴 343.63 mm、横轴 347.15 mm 均完成并卸载。跟随期切向均方根误差分别为 0.85、0.91 mm，法向力相对自适应目标的平均绝对误差为 0.184、0.172 N。
-- 运动开始后首个 32 s，在同一条短程任务中关闭图像转角修正，旧配置到新配置的横轴切向均方根误差从 4.71 降到 1.48 mm。旧配置在 A 点保持。两组均采集深度，区别在于控制器使用的参考。
-- 运动、力控、配准与保护调用 `lmr_ur5` 现场工程。对应的[配置变更](https://github.com/ZX-123155/lmr_ur5/commit/90bc61e887cd9daf244714c2dc9b0d12ff94cdcb)去掉了统一冻结设置。普通单点仍固定，非定时连续双点接触后更新视觉。移动档仍需显式启用 `--scan-allow-motion`。本项目只允许内存执行器，没有启动真机。
-- 自适应接触力已启用。完整移动扫查中长轴、横轴的目标力最低为 9.676、9.538 N。额外四次短程对照核验了 12,378 个调力拍。与固定 10 N 相比，峰值仅略降，平均力误差没有降低。详见[调力实验](docs/实验报告.md)。
-- 超声由 [USForce](https://huggingface.co/datasets/usvla/USForce/tree/3c1fd775995ddfb62c279ca6ee2aca0e5e43fd65) 的二维示教帧重建后按当拍位姿和组织形变重切。没有独立解剖标注。可计算转角的比例、灰度与到达终点均不能证明取得标准切面。
+## 本地查看与复算
 
-## 入口
+先看 `results/trusted/media/TRUSTED_755L_long_follow_AB.mp4` 和 `TRUSTED_755L_transverse_follow_AB.mp4`。每段 32 s，两个视窗使用同一仿真时间。所有病例文件、图像、录像、传感器记录、场景资产和个人配置只保存在本机。
 
-| 需要做的事 | 文档 |
-|---|---|
-| 查看整组指标、失败工况、局限和后续验证顺序 | [实验报告](docs/实验报告.md) |
-| 复算、录像、回读并检查时间同步 | [复现实验](docs/复现实验.md) |
-| 查看坐标系、真实控制类、数据结构与使用约束 | [数据与接口](docs/接口.md) |
-| 核对设计与变更 | [需求与验收](docs/PRD.md) · [开发日志](CHANGELOG.md) |
+[TRUSTED 数据与复算步骤](docs/TRUSTED.md)介绍当前模型、输入、安装依赖、验证和局限。[需求及验收](docs/PRD.md)和[开发日志](CHANGELOG.md)记录版本演进。历史 USForce 重建体结果单列在[旧版实验报告](docs/实验报告.md)，旧版命令见[复算记录](docs/复现实验.md)，原有心超论文前端、控制类和坐标定义见[接口](docs/接口.md)。
 
-## 快速验证
+## 离线快检
 
-两侧均使用项目专属 conda 环境 `tang_cardiacscan`。默认目录为同级的 `lmr_ur5`、`ForceU-VLA2/renal-isaac` 和本仓库。依赖已有控制工程、数据、传感器参数和标定文件。首次运行请按[复现实验](docs/复现实验.md)准备。进入 WSL 项目根目录执行下列离线检查。
+使用项目专属 conda 环境 `tang_cardiacscan` 与同级工程 `lmr_ur5`、`ForceU-VLA2/renal-isaac` 和 `ForceU-VLA2/results/Renal3D89`。在 WSL 项目根目录执行。
 
 ```bash
 conda activate tang_cardiacscan
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -B -m cardiacscan.check --mode control --out results/renal/env_wsl.json
-# 仅在尚无路线时生成，保留已有记录所对应的路线与哈希
-test -e results/renal/long.npz || python -B -m cardiacscan.renal_plan
-TANG_INTEGRATION=1 TANG_LMR_TESTS=1 python -B -m unittest discover -s tests
-python -B -m cardiacscan.suite movement --folder results/demo_movement --jobs 2
+python -B -m cardiacscan.check --mode control --out results/trusted/env_wsl.json
+test -f results/trusted/plans/geometry.json || python -B -m cardiacscan.renal_plan --source trusted
+python -B -m cardiacscan.loop --case 755L --kidney long --motion --isc --lanes 8 8 --force-trace --capture --out results/demo_755L
 ```
 
-每次闭环执行使用新输出目录。复核已有实验用 `--check-only`，无需重复求解。
+运行目录必须是新目录。每条记录都绑定路线和病例文件摘要。姿态、运动和传感器时钟未经过本机实测。这些试验不能用于判断临床标准切面或实机安全性。
+
+数据归属 IRCAD France，[Ndzimbong, Fourniol, Themyr 等（2025）](https://doi.org/10.1038/s41597-025-04467-1)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。本地处理含坐标配准、材料形变、超声重切片、网格提取和视频合成。

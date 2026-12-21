@@ -30,8 +30,13 @@ class Imaging:
     def __init__(self,cfg,args,body):
         self.body,self.ctrl = body,cfg['control']
         self.enabled = args.isc
-        self.echo = Kidney(cfg,body,args.kidney)
-        self.fields = 'direct_fraction min_sector_coverage gray_padded'
+        if args.source=='trusted':
+            from .trusted.imaging import NativeEcho
+            self.echo = NativeEcho(cfg,body,args.kidney,args.case)
+            self.fields = self.echo.fields
+        else:
+            self.echo = Kidney(cfg,body,args.kidney)
+            self.fields = 'direct_fraction min_sector_coverage gray_padded'
         self.capture = None
         if args.capture:
             from .capture import Capture
@@ -52,6 +57,8 @@ class Imaging:
             metrics = self.echo.score()
             self.rows.append([clock.tick,index,(session.scan_motion.arc_m if session.scan_motion else 0.)*1000,self.reading.gray,
                               self.reading.phi,self.reading.coverage,session.watch.steering,*metrics])
+        if index>self.last_frame and not active and not self.capture and hasattr(self.echo,'packet'):
+            self.body.surface.observe()
         self.last_frame = index
         step = clock.tick*self.ctrl['update_hz']//125
         if self.enabled and active and step>self.last_update and self.reading:
@@ -144,22 +151,41 @@ def run(cfg,args):
         if str(route['task'])!=args.kidney:
             raise ValueError('肾脏路径和体数据任务不一致')
         registration = route.get('registration_residual_mm')
-    body = Phantom(simulator(cfg),cfg['control'],args.motion,registration)
+    if args.source=='trusted':
+        from .trusted.mechanics import MovingFEM
+        from .trusted.source import provenance
+        report['trusted'] = provenance(cfg,args.case)
+        report['trusted_settings'] = cfg['trusted']
+        body = MovingFEM(cfg,args.motion,registration,fast=args.fast)
+        if args.fast:
+            from .trusted.accel import SRC,BIN,sha
+            report['kernel'] = dict(src=sha(SRC),binary=sha(BIN))
+        report['mechanics'] = body.surface.stats
+    else:
+        body = Phantom(simulator(cfg),cfg['control'],args.motion,registration)
     report['registration_injected'] = registration is not None
     from renal_sim.io import digest
     report['kidney'] = cfg['kidney']
     report['tracker'] = cfg['tracker']
     report['route_sha256'] = digest(args.route)
-    report['usforce_sha256'] = digest(cfg['renal']/'data'/(args.kidney+'.npz'))
+    if args.source=='usforce':
+        report['usforce_sha256'] = digest(cfg['renal']/'data'/(args.kidney+'.npz'))
     report['renal_sources'] = {p:digest(cfg['renal']/p) for p in
-                               ('config.yaml','renal_sim/imaging.py','renal_sim/tissue.py','renal_sim/rig.py')}
+                               ('config.yaml','renal_sim/imaging.py','renal_sim/tissue.py','renal_sim/rig.py','renal_sim/judge.py')}
     if args.icp:
         from .tracker import SurfaceTracker
         body.tracker = SurfaceTracker(body,cfg['tracker'])
     images = Imaging(cfg,args,body)
     try:
         trace = (out/'force_trace.csv').open('w',newline='',encoding='utf8') if args.force_trace else nullcontext()
-        with trace as dst,clock.installed(),(out/'servo.csv').open('w',newline='',encoding='utf8') as f:
+        wrench = nullcontext()
+        if args.source=='trusted' and args.force_trace:
+            from .trusted.mechanics import WRENCH_FIELDS
+            report['wrench_fields'] = WRENCH_FIELDS
+            wrench = (out/'contact.f64').open('wb',buffering=1024*1024)
+        with trace as dst,wrench as log,clock.installed(),(out/'servo.csv').open('w',newline='',encoding='utf8') as f:
+            if log:
+                body.log = log
             session,arm,src = build(cfg,body,clock,args)
             writer = csv.writer(f)
             writer.writerow(('tick stage arc_mm force_n target_n gap_mm truth_lateral_mm tilt_deg steer_deg '
@@ -186,6 +212,9 @@ def run(cfg,args):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument('--route',type=Path)
+    cli.add_argument('--source',choices=['trusted','usforce'])
+    cli.add_argument('--fast',action='store_true',help='使用已编译且验证的 FEM 反解和行列式内核')
+    cli.add_argument('--case',help='本地 TRUSTED 病例标识')
     cli.add_argument('--capture',action='store_true',help='同步保存 50 Hz 超声与场景快照')
     cli.add_argument('--fixed-force',action='store_true',help='仅离线对照，使用真机控制类的固定标称力分支')
     cli.add_argument('--force-trace',action='store_true',help='保存真机控制类返回的切向偏差和调力权重')
@@ -206,8 +235,18 @@ def main():
         cli.add_argument('--'+opt,action='store_true')
     args = cli.parse_args()
     cfg = setup(args.config)
+    args.source = args.source or cfg['trusted']['source']
+    if args.source=='trusted':
+        from .trusted.source import directory
+        from .common import load
+        args.case = args.case or cfg['trusted']['case']
+        if args.case not in load(directory(cfg)/'config.yaml')['cases']:
+            cli.error('未配置该 TRUSTED 病例')
+    elif args.case or args.fast:
+        cli.error('病例选项只适用于 TRUSTED')
     if args.route is None:
-        args.route = ROOT/'results/renal'/(args.kidney+'.npz')
+        folder = 'trusted/plans' if args.source=='trusted' else 'renal'
+        args.route = ROOT/'results'/folder/(args.kidney+'.npz')
     if args.rule:
         cfg['isc']['rule'] = args.rule
     if args.motion_case:

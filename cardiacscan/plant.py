@@ -81,11 +81,11 @@ class MemoryArm:
 
 
 class Phantom:
-    def __init__(self, sim, ctrl, dynamic, registration_mm=None):
+    def __init__(self, sim, ctrl, dynamic, registration_mm=None, *, surface=None):
         self.cfg = ctrl
         self.dynamic = dynamic
         self.tracker = None
-        self.surface = sim.SoftKidney(sim.CONFIG)
+        self.surface = sim.SoftKidney(sim.CONFIG) if surface is None else surface
         self.sensor = sim.FlangeSensor()
         self.sensor_reference = sim.SRI['reference_z_m']
         self.shift = np.asarray(ctrl['phantom_shift_mm'])*.001
@@ -99,6 +99,9 @@ class Phantom:
             offset = np.eye(4)
             offset[:3,3] = self.shift
             self.plan_to_true = offset @ np.linalg.inv(err) @ np.linalg.inv(offset)
+
+    def measure(self,flange,tip,force):
+        return self.sensor.sample(flange,tip,force)[2]
 
     def reference_truth(self,t):
         """仅用于评估。去除计划中注入的肩髋配准误差，再施加体模运动。"""
@@ -138,7 +141,7 @@ class ForceSource:
             force = self.body.reaction(probe,i/self.hz,1/self.hz)
             if self.body.tracker:
                 self.body.tracker.capture(i/self.hz,probe[:3,3])
-            _, _, wrench = self.body.sensor.sample(pose,probe[:3,3],force)
+            wrench = self.body.measure(pose,probe[:3,3],force)
             self.packet = (pose,self.body.sensor.rotation.T @ wrench[:3],
                            self.body.sensor.rotation.T @ wrench[3:])
         self.previous = tcp.copy()

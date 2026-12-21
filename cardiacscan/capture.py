@@ -24,9 +24,12 @@ class Capture:
             r = motion[:3,:3].T @ probe[:3,:3]
             images.echo.scan(p,r,body.surface.depth>0)
         im,valid = images.echo.frame
+        if hasattr(images.echo,'packet'):
+            data = images.echo.packet()
+        else:
+            data = dict(surface_mm=(body.surface.field[:,:,-1]*1000).astype('float32'))
         return dict(tick=clock.tick,q=arm.q.copy(),probe=probe.copy(),motion=motion,
-                    surface_mm=(body.surface.field[:,:,-1]*1000).astype('float32'),
-                    bmode=im,support=valid,index=self.last,angle=session.watch.steering)
+                    bmode=im,support=valid,index=self.last,angle=session.watch.steering,**data)
 
     def after(self,packet,row):
         if packet is None:

@@ -24,14 +24,21 @@ class SurfaceTracker:
         self.errors = []
 
     def capture(self,t,tip):
-        self.history.append((t,tip.copy(),self.body.surface.field[:,:,-1].copy()))
+        surface = self.body.surface
+        state = surface.state if hasattr(surface,'state') else surface.field[:,:,-1].copy()
+        self.history.append((t,tip.copy(),state))
 
     def estimate(self,t):
         truth = self.body.motion(t)
         p = self.base.copy()
         tip = None
         last = next((frame for frame in reversed(self.history) if frame[0]<=t),None)
-        if last is not None and np.any(last[2]):
+        if last is not None and hasattr(last[2],'top'):
+            if last[2].solution is not None:
+                for d,field in enumerate(np.moveaxis(last[2].top(),-1,0)):
+                    p[:,d] += map_coordinates(field,self.xy,order=1,mode='nearest')
+                tip = last[1]
+        elif last is not None and np.any(last[2]):
             p[:,2] -= map_coordinates(last[2],self.xy,order=1,cval=0)
             tip = last[1]
         pts = transform(truth,p)

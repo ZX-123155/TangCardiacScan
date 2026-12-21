@@ -42,7 +42,7 @@ def cases(group,plans):
 
 def run_one(cfg,plans,folder,entry):
     name,args = entry
-    cmd = [sys.executable,'-B','-m','cardiacscan.loop','--config',str(cfg),'--out',str(folder/name)]
+    cmd = [sys.executable,'-B','-m','cardiacscan.loop','--source','usforce','--config',str(cfg),'--out',str(folder/name)]
     if '--route' not in args:
         cmd.extend(['--route',str(plans/(args[1]+'.npz'))])
     with (folder/(name+'.log')).open('w',encoding='utf8') as stream:
