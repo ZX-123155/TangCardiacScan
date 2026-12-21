@@ -55,6 +55,8 @@ def check_pair(runs, fps):
     for key in ('kidney', 'length', 'lanes', 'raw'):
         if a['options'][key]!=b['options'][key]:
             raise ValueError(f'对照工况不一致 {key}')
+    if a['options'].get('fixed_force',False)!=b['options'].get('fixed_force',False):
+        raise ValueError('视觉跟随比较要求调力配置相同')
     start, hz = runs[0].start, runs[0].rec.hz
     if fps<1 or hz%fps or HZ%fps or start*hz!=round(start*hz):
         raise ValueError('需整数同步抽帧')

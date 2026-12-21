@@ -45,6 +45,8 @@ def check_conditions(base, treatment, route):
     for k in ('kidney','motion','raw'):
         if a['options'][k]!=b['options'][k]:
             raise ValueError(f'配对选项不一致 {k}')
+    if a['options'].get('fixed_force',False)!=b['options'].get('fixed_force',False):
+        raise ValueError('图像配对时调力策略必须相同')
     if a['options']['isc'] or not b['options']['isc']:
         raise ValueError('应先提供无转角修正的基线，再提供图像伺服组')
     for k in set(a['isc']) | set(b['isc']):

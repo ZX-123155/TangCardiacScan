@@ -85,12 +85,15 @@ def record(clock,session,r,body,measured_probe,src):
             session.watch.obs.frame.timestamp,clock.start+src.index/src.hz]
 
 
-def drive(cfg,args,session,arm,src,images,clock,writer,report):
+def drive(cfg,args,session,arm,src,images,clock,writer,report,trace):
     ctrl,body = cfg['control'],images.body
     stop = Event()
     start = time.perf_counter()
     duration = session.scan_route.length_m/session.scan_speed_m_s
     limit = args.seconds or (120 + 1.5*duration)
+    limits = session.approach.limits
+    report['force_control'] = dict(nominal_n=limits.force_target_n, minimum_n=limits.adaptive_force_min_n,
+                                   beta_per_m=limits.adaptive_force_beta_per_m, timed=session.two_point is not None)
     report.update(schema=2,length_mm=session.scan_route.length_m*1000, checks=session.preflight_checks,
                   tier=session.generator.speed_scale,vision_after_contact=session.vision_after_contact)
     for i in range(1,int(125*limit)+1):
@@ -106,6 +109,9 @@ def drive(cfg,args,session,arm,src,images,clock,writer,report):
         r = session.step(arm,arm,stop)
         row = record(clock,session,r,body,measured_probe,src)
         writer.writerow(row)
+        if trace is not None and r['contact_phase']=='follow':
+            trace.writerow([i,src.index,r.get('force_tangent_error_m'),r.get('force_blend_alpha'),
+                            r.get('force_adaptive_min_n'),row[4],row[3]])
         if images.capture:
             images.capture.after(sample,row)
         report.update(steps=i,arc_mm=row[2],last_gap_mm=row[5],stage=row[1],force_samples=src.index)
@@ -120,7 +126,14 @@ def drive(cfg,args,session,arm,src,images,clock,writer,report):
     report.update(elapsed_s=time.perf_counter()-start)
 
 
+def trace_writer(stream):
+    writer = csv.writer(stream)
+    writer.writerow('tick source_index tangent_m blend minimum_n target_n force_n'.split())
+    return writer
+
+
 def run(cfg,args):
+    from contextlib import nullcontext
     out = args.out
     out.mkdir(parents=True,exist_ok=False)
     logger.add(out/'run.log')
@@ -145,12 +158,13 @@ def run(cfg,args):
         body.tracker = SurfaceTracker(body,cfg['tracker'])
     images = Imaging(cfg,args,body)
     try:
-        with clock.installed(),(out/'servo.csv').open('w',newline='',encoding='utf8') as f:
+        trace = (out/'force_trace.csv').open('w',newline='',encoding='utf8') if args.force_trace else nullcontext()
+        with trace as dst,clock.installed(),(out/'servo.csv').open('w',newline='',encoding='utf8') as f:
             session,arm,src = build(cfg,body,clock,args)
             writer = csv.writer(f)
             writer.writerow(('tick stage arc_mm force_n target_n gap_mm truth_lateral_mm tilt_deg steer_deg '
                              'compensating rtde_s reference_s force_s interval_s x_m y_m z_m rgbd_s force_source_s').split())
-            drive(cfg,args,session,arm,src,images,clock,writer,report)
+            drive(cfg,args,session,arm,src,images,clock,writer,report,trace_writer(dst) if dst else None)
     except Exception as exc:
         report.update(error=str(exc),fault_tick=clock.tick)
         logger.exception('离线运行停止')
@@ -173,6 +187,8 @@ def main():
     cli = argparse.ArgumentParser()
     cli.add_argument('--route',type=Path)
     cli.add_argument('--capture',action='store_true',help='同步保存 50 Hz 超声与场景快照')
+    cli.add_argument('--fixed-force',action='store_true',help='仅离线对照，使用真机控制类的固定标称力分支')
+    cli.add_argument('--force-trace',action='store_true',help='保存真机控制类返回的切向偏差和调力权重')
     cli.add_argument('--chunk',type=int,default=500)
     cli.add_argument('--kidney',choices=['long','transverse'],default='long')
     cli.add_argument('--out',type=Path,required=True)

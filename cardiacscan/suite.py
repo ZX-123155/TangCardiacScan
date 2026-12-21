@@ -22,6 +22,9 @@ def cases(group,plans):
             yield task+'_frozen',dynamic+['--frozen','--unload-at','98']
             yield task+'_live',dynamic
             yield task+'_isc',dynamic+['--isc']
+        elif group=='force':
+            yield 'adaptive_'+task,dynamic+['--force-trace']
+            yield 'fixed_'+task,dynamic+['--force-trace','--fixed-force']
         elif group in ('full','moving'):
             if group=='moving':
                 full += ['--motion']
@@ -63,6 +66,12 @@ def check_run(folder,name,args):
         expected['rule'] = args[args.index('--rule')+1]
     if '--motion-case' in args:
         expected['motion_case'] = args[args.index('--motion-case')+1]
+    if options.get('fixed_force',False)!=('--fixed-force' in args):
+        raise ValueError(f'{name} 力控条件不符')
+    if '--force-trace' in args:
+        enabled = record['force_control']['beta_per_m'] is not None
+        if enabled==options['fixed_force'] or not options.get('force_trace'):
+            raise ValueError(f'{name} 调力配置不符')
     if any(options.get(k)!=v for k,v in expected.items()):
         raise ValueError(f'{name} 工况不符')
     if not record['released'] or record['reached']==expected['frozen']:
@@ -82,7 +91,7 @@ def check_run(folder,name,args):
 
 def main():
     cli = argparse.ArgumentParser()
-    cli.add_argument('group',choices=['movement','full','moving','stress','bounds','halves','central'])
+    cli.add_argument('group',choices=['movement','full','moving','stress','bounds','halves','central','force'])
     cli.add_argument('--folder',type=Path,required=True)
     cli.add_argument('--config',type=Path,default=ROOT/'config.yaml')
     cli.add_argument('--plans',type=Path,default=ROOT/'results/renal')

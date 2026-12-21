@@ -94,6 +94,10 @@ def build(cfg,body,clock,args):
     limits = real.ContactLimits.from_profile(profile)
     if not args.frozen and not limits.uses_vision_after_contact(scan=True):
         raise ValueError('现场配置冻结连续扫查视觉，请核对 lmr_ur5 版本，禁止隐式覆盖')
+    if getattr(args,'fixed_force',False):
+        # 只在对照进程中选用真机控制类已有的固定力分支，不写回现场配置。
+        from dataclasses import replace
+        limits = replace(limits,adaptive_force_beta_per_m=None)
     vision = load(records/'vision_tracking.local.yaml')
     mount = tcp_pose_to_matrix(vision['flange_probe_pose6'])
     route = frozen_route(args.route,args.lanes,args.length,mount,args.raw,body.shift)
